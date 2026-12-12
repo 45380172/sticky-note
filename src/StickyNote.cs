@@ -217,6 +217,7 @@ namespace StickyNote
         public static float FontPt = 13.5f;
         public static bool FontBold, FontItalic;
         public static double NoteW = 440, NoteH = 480;   // 新便利貼沿用上次調整的大小
+        public static int NoteColor;                     // 新便利貼沿用上次選的顏色
         static bool sizeDirty;
         static string SettingsPath { get { return Path.Combine(DataDir, "settings.txt"); } }
 
@@ -237,6 +238,7 @@ namespace StickyNote
                     else if (k == "size" && float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out pt) && pt >= 6 && pt <= 72) FontPt = pt;
                     else if (k == "bold") FontBold = v == "1";
                     else if (k == "italic") FontItalic = v == "1";
+                    else if (k == "color") int.TryParse(v, out NoteColor);
                     else if (k == "w" && float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out pt) && pt >= 220 && pt <= 4000) NoteW = pt;
                     else if (k == "h" && float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out pt) && pt >= 140 && pt <= 4000) NoteH = pt;
                 }
@@ -269,7 +271,7 @@ namespace StickyNote
             CultureInfo inv = CultureInfo.InvariantCulture;
             return "font=" + FontName + "\r\nsize=" + FontPt.ToString("0.##", inv) +
                 "\r\nbold=" + (FontBold ? "1" : "0") + "\r\nitalic=" + (FontItalic ? "1" : "0") +
-                "\r\nw=" + NoteW.ToString("0.##", inv) + "\r\nh=" + NoteH.ToString("0.##", inv) + "\r\n";
+                "\r\nw=" + NoteW.ToString("0.##", inv) + "\r\nh=" + NoteH.ToString("0.##", inv) + "\r\ncolor=" + NoteColor.ToString(inv) + "\r\n";
         }
 
         static void WriteSettings()
@@ -278,6 +280,7 @@ namespace StickyNote
             sizeDirty = false;
         }
 
+        public static void RememberColor(int c) { NoteColor = c; sizeDirty = true; }
         public static void RememberSize(double w, double h) { NoteW = w; NoteH = h; sizeDirty = true; }
 
         // 隨便利貼自動儲存一起寫；失敗就留到下次儲存再試
@@ -758,6 +761,7 @@ namespace StickyNote
             Top = 100 + (Hub.Notes.Count % 8) * 30;
             BuildUi();
             if (existing != null) { Load(); Hub.KeepVisible(this); }
+            else color = Math.Max(0, Math.Min(Hub.NoteColor, Palette.Length - 1));
             Refresh(false);
             ApplyFont();
             ApplyColor();
@@ -803,7 +807,7 @@ namespace StickyNote
             Button setBtn = null;
             setBtn = MakeBtn("\uE713", "設定", delegate { ShowSettingsMenu(setBtn); });
             right.Children.Add(setBtn);
-            right.Children.Add(MakeBtn("\uE790", "換顏色", delegate { color = (color + 1) % Palette.Length; ApplyColor(); MarkDirty(); }));
+            right.Children.Add(MakeBtn("\uE790", "換顏色", delegate { color = (color + 1) % Palette.Length; Hub.RememberColor(color); ApplyColor(); MarkDirty(); }));
             pinBtn = MakeBtn("\uE718", "置頂", delegate { pin = !pin; UpdatePin(); MarkDirty(); });
             pinIcon = (TextBlock)pinBtn.Content;
             right.Children.Add(pinBtn);
