@@ -622,6 +622,7 @@ namespace StickyNote
             menu.Items.Add("新便利貼", null, (s, e) => NewNote(null));
             menu.Items.Add("顯示全部", null, (s, e) => ShowAll());
             menu.Items.Add("全部收起", null, (s, e) => HideAll());
+            menu.Items.Add("所有便利貼…", null, (s, e) => NoteList.ShowList());
             listItem = new WF.ToolStripMenuItem("便利貼清單");
             menu.Items.Add(listItem);
             autoItem = new WF.ToolStripMenuItem("開機時自動啟動") { CheckOnClick = true };
@@ -705,6 +706,9 @@ namespace StickyNote
         StackPanel stack, attPanel;
         Grid titleBar;
         Button pinBtn;
+        string noteName = "";        // 使用者取的名稱；空白＝自動用第一行文字
+        TextBlock nameText;
+        TextBox nameBox;
         Border dropLine;             // 拖曳時的插入線
         Att dragAtt;                 // 正在拖曳的自家附件（同一則內放開＝移動位置）
         IDropTargetHelper ghost;     // 非 null＝正在顯示拖曳影像
@@ -721,7 +725,7 @@ namespace StickyNote
         // 只要有附件，或任何一個文字框有字（附件下方的文字也算），就不是空白
         bool IsBlank()
         {
-            if (atts.Count > 0) return false;
+            if (atts.Count > 0 || noteName.Length > 0) return false;
             return string.IsNullOrWhiteSpace(tb.Text);
         }
 
@@ -792,7 +796,7 @@ namespace StickyNote
         void BuildUi()
         {
             Title = "便利貼"; WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.CanResize; ShowInTaskbar = true;
-            MinWidth = 220; MinHeight = 140; Width = Hub.NoteW; Height = Hub.NoteH; AllowDrop = true; UseLayoutRounding = true;
+            MinWidth = 250; MinHeight = 140; Width = Hub.NoteW; Height = Hub.NoteH; AllowDrop = true; UseLayoutRounding = true;
             WindowChrome.SetWindowChrome(this, new WindowChrome { CaptionHeight = 0, ResizeBorderThickness = new Thickness(6),
                 GlassFrameThickness = new Thickness(0, 0, 0, 1), UseAeroCaptionButtons = false });
 
@@ -801,6 +805,26 @@ namespace StickyNote
             titleBar.ColumnDefinitions.Add(new ColumnDefinition());
             titleBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             titleBar.Children.Add(MakeBtn("\uE710", "新便利貼", delegate { Hub.NewNote(this); }));
+            StackPanel left = new StackPanel { Orientation = Orientation.Horizontal };
+            Button addBtn = (Button)titleBar.Children[0];
+            titleBar.Children.Clear();
+            left.Children.Add(addBtn);
+            left.Children.Add(MakeBtn("\uE8FD", "所有便利貼", delegate { NoteList.ShowList(); }));
+            titleBar.Children.Add(left);
+            nameText = new TextBlock { FontFamily = new FontFamily("Microsoft JhengHei UI"), FontSize = 14, Foreground = Dark, Margin = new Thickness(6, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = "雙擊可以命名" };
+            nameBox = new TextBox { FontFamily = nameText.FontFamily, FontSize = 14, Margin = new Thickness(4, 3, 4, 3), MaxLength = 60,
+                VerticalContentAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+            nameBox.LostKeyboardFocus += delegate { EndRename(true); };
+            nameBox.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key != Key.Enter && e.Key != Key.Escape) return;
+                e.Handled = true;
+                EndRename(e.Key == Key.Enter);
+                FocusText();
+            };
+            Grid.SetColumn(nameText, 1); Grid.SetColumn(nameBox, 1);
+            titleBar.Children.Add(nameText); titleBar.Children.Add(nameBox);
             StackPanel right = new StackPanel { Orientation = Orientation.Horizontal };
             Grid.SetColumn(right, 2);
             right.Children.Add(MakeBtn("\uE723", "加入檔案", OnAddFile));
@@ -814,7 +838,12 @@ namespace StickyNote
             right.Children.Add(MakeBtn("\uE74D", "刪除", delegate { Delete(); }));
             right.Children.Add(MakeBtn("\uE711", "收起", delegate { Collapse(); }));
             titleBar.Children.Add(right);
-            titleBar.MouseLeftButtonDown += delegate { try { DragMove(); } catch (InvalidOperationException) { } };
+            titleBar.MouseLeftButtonDown += (s, e) =>
+            {
+                if (nameBox.IsMouseOver) return;
+                if (e.ClickCount == 2) { BeginRename(); e.Handled = true; return; }
+                try { DragMove(); } catch (InvalidOperationException) { }
+            };
 
             tb = NewBox(null);
             hint = new TextBlock { Text = "寫點什麼，或貼上圖片、拖入檔案…", Foreground = B("#70000000"), IsHitTestVisible = false,
@@ -1056,7 +1085,48 @@ namespace StickyNote
         public void Reveal() { if (Hidden) { Hidden = false; MarkDirty(); } BringFront(); }
 
         // 工作列與 Alt+Tab 顯示的名稱：首行文字或附件名
-        void UpdateTitle() { Title = IsBlank() ? "便利貼" : Summary(); }
+        void UpdateTitle()
+        {
+            Title = IsBlank() ? "便利貼" : Summary();
+            nameText.Text = noteName.Length > 0 ? noteName : "未命名";
+            nameText.Opacity = noteName.Length > 0 ? 1 : 0.4;
+        }
+
+        // ───────── 命名 ─────────
+        internal void BeginRename()
+        {
+            nameBox.Text = noteName;
+            nameText.Visibility = Visibility.Collapsed;
+            nameBox.Visibility = Visibility.Visible;
+            UpdateLayout();
+            nameBox.Focus();
+            nameBox.SelectAll();
+        }
+
+        internal void EndRename(bool apply)
+        {
+            if (nameBox.Visibility != Visibility.Visible) return;
+            nameBox.Visibility = Visibility.Collapsed;
+            nameText.Visibility = Visibility.Visible;
+            string t = Nl(nameBox.Text).Replace('\n', ' ').Trim();
+            if (apply && t != noteName) { noteName = t; MarkDirty(); }
+        }
+
+        // 清單用：內容預覽（名稱就是第一行時不重複顯示，改列附件數）與建立時間
+        internal string Preview()
+        {
+            string t = noteName.Length > 0 ? FirstLine(tb.Text) : null;
+            for (int i = 0; noteName.Length > 0 && t == null && i < atts.Count; i++) t = FirstLine(atts[i].After);
+            string files = atts.Count > 0 ? atts.Count.ToString(Inv) + " 個附件" : "";
+            return t == null ? files : files.Length > 0 ? t + "　" + files : t;
+        }
+
+        internal string Created()
+        {
+            DateTime d;
+            string n = Path.GetFileName(dir);
+            return n.Length >= 15 && DateTime.TryParseExact(n.Substring(0, 15), "yyyyMMdd-HHmmss", Inv, DateTimeStyles.None, out d) ? d.ToString("yyyy/MM/dd HH:mm", Inv) : "";
+        }
 
         static string FirstLine(string s)
         {
@@ -1071,6 +1141,7 @@ namespace StickyNote
         // 依序看最上面與各附件下方的文字，第一行有字的就用；都沒有字才用附件名
         public string Summary()
         {
+            if (noteName.Length > 0) return noteName;
             string t = FirstLine(tb.Text);
             for (int i = 0; t == null && i < atts.Count; i++) t = FirstLine(atts[i].After);
             if (t != null) return t.Length > 20 ? t.Substring(0, 20) + "…" : t;
@@ -1107,6 +1178,7 @@ namespace StickyNote
                 WriteAtomic(Path.Combine(dir, "meta.txt"), BuildMeta());
                 dirty = false;
                 Hub.SaveSize();
+                NoteList.Changed();
                 return true;
             }
             catch (IOException) { }
@@ -1183,6 +1255,7 @@ namespace StickyNote
             sb.AppendLine("w=" + Width.ToString("0.##", Inv));
             sb.AppendLine("h=" + Height.ToString("0.##", Inv));
             sb.AppendLine("color=" + color.ToString(Inv));
+            if (noteName.Length > 0) sb.AppendLine("name=" + noteName);
             sb.AppendLine("pin=" + (pin ? "1" : "0"));
             sb.AppendLine("hidden=" + (Hidden ? "1" : "0"));
             foreach (Att a in atts) sb.AppendLine(a.IsLink ? "link=" + a.Name : "file=" + a.Name + (a.Orig != null ? "|" + a.Orig : ""));
@@ -1209,6 +1282,7 @@ namespace StickyNote
                         case "w": if (num) Width = Math.Max(MinWidth, d); break;
                         case "h": if (num) Height = Math.Max(MinHeight, d); break;
                         case "color": if (num) color = Math.Abs((int)d) % Palette.Length; break;
+                        case "name": noteName = v.Trim(); break;
                         case "pin": pin = v.Trim() == "1"; break;
                         case "hidden": Hidden = v.Trim() == "1"; break;
                         case "file":   // 檔名|原圖檔名（| 不會出現在檔名中；舊格式只有檔名）
@@ -1231,6 +1305,7 @@ namespace StickyNote
         // ───────── 收起／刪除 ─────────
         public void Collapse()
         {
+            EndRename(true);
             if (IsBlank()) { Discard(false); return; }   // 完全空白：直接刪掉資料夾
             Hidden = true;
             dirty = true;
@@ -1264,6 +1339,7 @@ namespace StickyNote
             }
             realClose = true;
             Hub.Notes.Remove(this);
+            NoteList.Changed();
             Close();
         }
 

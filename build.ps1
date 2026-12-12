@@ -15,6 +15,7 @@ $cscArgs = @('/nologo', '/target:winexe', '/codepage:65001', '/optimize', '/warn
 $cscArgs += $refs | ForEach-Object { "/r:$_" }
 $cscArgs += (Join-Path $root 'src\StickyNote.cs')
 $cscArgs += (Join-Path $root 'src\ImageEditor.cs')
+$cscArgs += (Join-Path $root 'src\NoteList.cs')
 
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) { throw "編譯失敗（代碼 $LASTEXITCODE）。若便利貼正在執行，請先從系統匣結束。" }
